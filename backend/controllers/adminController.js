@@ -57,7 +57,7 @@ const adminLogin = async (req, res) => {
   try {
     const { email, password, rememberMe } = req.body || {};
 
-    if (!email || !password) {
+    if (!email || typeof password !== 'string' || password.trim().length === 0) {
       return res.status(400).json({
         success: false,
         message: 'Email and password are required.',
@@ -81,7 +81,7 @@ const adminLogin = async (req, res) => {
       });
     }
 
-    const isPasswordValid = await bcrypt.compare(String(password), user.password);
+    const isPasswordValid = await user.comparePassword(password);
     if (!isPasswordValid) {
       return res.status(401).json({
         success: false,
@@ -107,7 +107,7 @@ const adminLogin = async (req, res) => {
 
     const expiresIn = rememberMe ? '30d' : process.env.JWT_EXPIRES_IN || '7d';
     const token = jwt.sign(
-      { id: user._id, role: user.role },
+      { id: user._id, role: user.role, tokenVersion: user.tokenVersion ?? 0 },
       process.env.JWT_SECRET,
       { expiresIn }
     );
@@ -1266,7 +1266,8 @@ const updateAdminProfile = async (req, res) => {
     if (avatar !== undefined) admin.avatar = String(avatar).trim();
 
     // Handle optional secure password change
-    if (newPassword) {
+    let rotatedToken;
+    if (newPassword !== undefined && newPassword !== '') {
       if (!currentPassword) {
         return res.status(400).json({
           success: false,
@@ -1274,14 +1275,14 @@ const updateAdminProfile = async (req, res) => {
         });
       }
 
-      if (String(newPassword).length < 6) {
+      if (typeof newPassword !== 'string' || newPassword.trim().length < 6) {
         return res.status(400).json({
           success: false,
           message: 'New password must be at least 6 characters long.',
         });
       }
 
-      const isCurrentValid = await bcrypt.compare(String(currentPassword), admin.password);
+      const isCurrentValid = await admin.comparePassword(String(currentPassword));
       if (!isCurrentValid) {
         return res.status(401).json({
           success: false,
@@ -1289,15 +1290,24 @@ const updateAdminProfile = async (req, res) => {
         });
       }
 
-      const salt = await bcrypt.genSalt(10);
-      admin.password = await bcrypt.hash(String(newPassword), salt);
+      admin.password = await bcrypt.hash(newPassword, User.BCRYPT_SALT_ROUNDS);
+      admin.passwordChangedAt = new Date();
+      admin.tokenVersion = (admin.tokenVersion || 0) + 1;
+      if (process.env.JWT_SECRET) {
+        rotatedToken = jwt.sign(
+          { id: admin._id, role: admin.role, tokenVersion: admin.tokenVersion },
+          process.env.JWT_SECRET,
+          { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
+        );
+      }
     }
 
     await admin.save();
 
     return res.status(200).json({
       success: true,
-      message: newPassword ? 'Profile and password updated successfully.' : 'Profile updated successfully.',
+      message: rotatedToken ? 'Profile and password updated successfully.' : 'Profile updated successfully.',
+      token: rotatedToken,
       user: formatSafeUser(admin),
     });
   } catch (error) {

@@ -32,13 +32,14 @@ const formatUserResponse = (user) => ({
 });
 
 /**
- * Helper to sign a JWT token with user ID and role.
+ * Helper to sign a JWT token with user ID, role, and tokenVersion.
  */
 const generateToken = (user) => {
   return jwt.sign(
     {
       id: user._id,
       role: user.role,
+      tokenVersion: user.tokenVersion ?? 0,
     },
     process.env.JWT_SECRET,
     {
@@ -56,14 +57,14 @@ const registerUser = async (req, res) => {
   try {
     const { name, email, password, phone, college, branch, year, avatar } = req.body || {};
 
-    if (!name || !email || !password) {
+    if (!name || !email || typeof password !== 'string' || password.trim().length === 0) {
       return res.status(400).json({
         success: false,
         message: 'Name, email, and password are required.',
       });
     }
 
-    if (typeof password !== 'string' || password.length < 6) {
+    if (password.length < 6) {
       return res.status(400).json({
         success: false,
         message: 'Password must be at least 6 characters long.',
@@ -80,9 +81,8 @@ const registerUser = async (req, res) => {
       });
     }
 
-    // Hash password with bcryptjs before saving to MongoDB
-    const salt = await bcrypt.genSalt(10);
-    const hashedPassword = await bcrypt.hash(password, salt);
+    // Hash password with bcryptjs (12 salt rounds) before saving to MongoDB
+    const hashedPassword = await bcrypt.hash(password, User.BCRYPT_SALT_ROUNDS);
 
     // Public registration always assigns STUDENT (never trust frontend role input)
     const newUser = await User.create({
@@ -138,7 +138,7 @@ const loginUser = async (req, res) => {
   try {
     const { email, password } = req.body || {};
 
-    if (!email || !password) {
+    if (!email || typeof password !== 'string' || password.trim().length === 0) {
       return res.status(400).json({
         success: false,
         message: 'Email and password are required.',
@@ -163,7 +163,7 @@ const loginUser = async (req, res) => {
       });
     }
 
-    const isPasswordValid = await bcrypt.compare(String(password), user.password);
+    const isPasswordValid = await user.comparePassword(password);
     if (!isPasswordValid) {
       return res.status(401).json({
         success: false,
@@ -293,14 +293,14 @@ const changePassword = async (req, res) => {
   try {
     const { currentPassword, newPassword } = req.body || {};
 
-    if (!currentPassword || !newPassword) {
+    if (typeof currentPassword !== 'string' || typeof newPassword !== 'string' || !currentPassword || newPassword.trim().length === 0) {
       return res.status(400).json({
         success: false,
         message: 'Current password and new password are required.',
       });
     }
 
-    if (typeof newPassword !== 'string' || newPassword.length < 6) {
+    if (newPassword.length < 6) {
       return res.status(400).json({
         success: false,
         message: 'New password must be at least 6 characters long.',
@@ -312,7 +312,7 @@ const changePassword = async (req, res) => {
       return res.status(404).json({ success: false, message: 'User not found.' });
     }
 
-    const isMatch = await bcrypt.compare(String(currentPassword), user.password);
+    const isMatch = await user.comparePassword(currentPassword);
     if (!isMatch) {
       return res.status(401).json({
         success: false,
@@ -320,13 +320,17 @@ const changePassword = async (req, res) => {
       });
     }
 
-    const salt = await bcrypt.genSalt(10);
-    user.password = await bcrypt.hash(String(newPassword), salt);
+    user.password = await bcrypt.hash(newPassword, User.BCRYPT_SALT_ROUNDS);
+    user.passwordChangedAt = new Date();
+    user.tokenVersion = (user.tokenVersion || 0) + 1;
     await user.save();
+
+    const token = process.env.JWT_SECRET ? generateToken(user) : undefined;
 
     return res.status(200).json({
       success: true,
       message: 'Password updated successfully.',
+      token,
     });
   } catch (error) {
     console.error('Change password error:', error.message);

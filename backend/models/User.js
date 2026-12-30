@@ -6,6 +6,12 @@
  */
 
 const mongoose = require('mongoose');
+const bcrypt = require('bcryptjs');
+
+const BCRYPT_SALT_ROUNDS = 12;
+const BCRYPT_HASH_REGEX = /^\$2[aby]\$\d{2}\$.{53}$/;
+
+const isBcryptHash = (value) => typeof value === 'string' && BCRYPT_HASH_REGEX.test(value);
 
 const userSchema = new mongoose.Schema(
   {
@@ -84,12 +90,72 @@ const userSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
+
+    passwordChangedAt: {
+      type: Date,
+      default: null,
+    },
+
+    // Incremented on password change so previously issued JWTs are immediately invalidated
+    tokenVersion: {
+      type: Number,
+      default: 0,
+    },
   },
   {
     timestamps: true,
+    toJSON: {
+      transform(_doc, ret) {
+        delete ret.password;
+        return ret;
+      },
+    },
+    toObject: {
+      transform(_doc, ret) {
+        delete ret.password;
+        return ret;
+      },
+    },
   }
 );
 
+// Guard against accidental plaintext persistence via .create() / .save() without double-hashing
+userSchema.pre('save', async function () {
+  if (!this.isModified('password')) return;
+  if (!isBcryptHash(this.password)) {
+    this.password = await bcrypt.hash(this.password, BCRYPT_SALT_ROUNDS);
+  }
+});
+
+// Guard against accidental plaintext persistence via findOneAndUpdate / findByIdAndUpdate
+userSchema.pre('findOneAndUpdate', async function () {
+  const update = this.getUpdate();
+  if (!update) return;
+
+  const rawPassword = update.password ?? update.$set?.password;
+  if (typeof rawPassword === 'string' && !isBcryptHash(rawPassword)) {
+    const hashed = await bcrypt.hash(rawPassword, BCRYPT_SALT_ROUNDS);
+    if (update.password !== undefined) update.password = hashed;
+    if (update.$set && update.$set.password !== undefined) update.$set.password = hashed;
+    if (update.$set) {
+      update.$set.passwordChangedAt = new Date();
+    } else {
+      update.passwordChangedAt = new Date();
+    }
+    update.$inc = { ...(update.$inc || {}), tokenVersion: 1 };
+  }
+});
+
+// Consistent bcrypt comparison helper used across authentication controllers
+userSchema.methods.comparePassword = async function (candidatePassword) {
+  if (typeof candidatePassword !== 'string' || !this.password) {
+    return false;
+  }
+  return bcrypt.compare(candidatePassword, this.password);
+};
+
 const User = mongoose.model('User', userSchema);
+User.BCRYPT_SALT_ROUNDS = BCRYPT_SALT_ROUNDS;
+User.isBcryptHash = isBcryptHash;
 
 module.exports = User;

@@ -46,8 +46,7 @@ const createInitialAdmin = async () => {
         process.exit(1);
       }
     } else {
-      const salt = await bcrypt.genSalt(10);
-      const hashedPassword = await bcrypt.hash(password, salt);
+      const hashedPassword = await bcrypt.hash(password, User.BCRYPT_SALT_ROUNDS);
 
       await User.create({
         name: name.trim(),

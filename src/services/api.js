@@ -1,6 +1,7 @@
 // api.js — Reusable API service functions for communicating with the EliteX backend
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+// Use relative '/api' (proxied by Vite in local dev and served same-origin by Express in production)
+const API_BASE_URL = '/api';
 
 const buildQuery = (params = {}) => {
   const clean = {};
@@ -64,11 +65,16 @@ export const updateProfileApi = (updates) =>
     body: JSON.stringify(updates),
   });
 
-export const changePasswordApi = (currentPassword, newPassword) =>
-  request('/auth/password', {
+export const changePasswordApi = async (currentPassword, newPassword) => {
+  const data = await request('/auth/password', {
     method: 'PUT',
     body: JSON.stringify({ currentPassword, newPassword }),
   });
+  if (data?.token) {
+    localStorage.setItem('elitex_token', data.token);
+  }
+  return data;
+};
 
 // ---- EliteEats (Foods) ----
 export const getFoodsApi = (params = {}) => {
@@ -313,8 +319,13 @@ export const getAdminAnalyticsApi = () => request('/admin/analytics');
 
 export const getAdminProfileApi = () => request('/admin/profile');
 
-export const updateAdminProfileApi = (payload) =>
-  request('/admin/profile', {
+export const updateAdminProfileApi = async (payload) => {
+  const data = await request('/admin/profile', {
     method: 'PUT',
     body: JSON.stringify(payload),
   });
+  if (data?.token) {
+    localStorage.setItem('elitex_token', data.token);
+  }
+  return data;
+};

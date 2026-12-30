@@ -64,6 +64,16 @@ const protect = async (req, res, next) => {
       });
     }
 
+    // Invalidate older JWTs immediately after a user changes their password
+    const tokenVersion = decoded.tokenVersion ?? 0;
+    const currentTokenVersion = user.tokenVersion ?? 0;
+    if (tokenVersion !== currentTokenVersion) {
+      return res.status(401).json({
+        success: false,
+        message: 'Your session has expired due to a password change. Please log in again.',
+      });
+    }
+
     req.user = {
       id: user._id.toString(),
       role: user.role,

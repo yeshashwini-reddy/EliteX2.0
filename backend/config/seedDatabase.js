@@ -81,7 +81,7 @@ const seedDatabase = async () => {
     for (const demo of demoUsers) {
       const exists = await User.findOne({ email: demo.email });
       if (!exists) {
-        const hashedPassword = await bcrypt.hash(demo.password, 10);
+        const hashedPassword = await bcrypt.hash(demo.password, User.BCRYPT_SALT_ROUNDS);
         await User.create({
           ...demo,
           password: hashedPassword,

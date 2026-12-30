@@ -1,6 +1,6 @@
 // RideBooking.jsx — Ride booking detail page with split fare calculator backed by backend API
 import { useState, useEffect } from 'react';
-import { useParams, Link, useNavigate } from 'react-router-dom';
+import { useParams, Link } from 'react-router-dom';
 import { getRideByIdApi } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
@@ -10,7 +10,6 @@ import '../styles/RideBooking.css';
 
 export default function RideBooking() {
   const { id } = useParams();
-  const navigate = useNavigate();
   const { user } = useAuth();
   const { addRideBooking } = useCart();
 
@@ -25,7 +24,6 @@ export default function RideBooking() {
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
     getRideByIdApi(id)
       .then((data) => {
         if (active && data?.ride) {
